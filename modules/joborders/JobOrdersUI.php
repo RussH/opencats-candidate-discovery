@@ -31,6 +31,7 @@ include_once(LEGACY_ROOT . '/lib/Questionnaire.php');
 include_once(LEGACY_ROOT . '/lib/CommonErrors.php');
 include_once(LEGACY_ROOT . '/lib/JobOrderTypes.php');
 include_once(LEGACY_ROOT . '/lib/JobOrderStatuses.php');
+include_once(LEGACY_ROOT . '/lib/JobOrderStatuses.php');
 
 
 class JobOrdersUI extends UserInterface
@@ -87,6 +88,14 @@ class JobOrdersUI extends UserInterface
                     CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Invalid user level for action.');
                 }
                 $this->show();
+                break;
+
+            case 'findCandidates':
+                $this->findCandidates();
+                break;
+
+            case 'addDiscoveredCandidate':
+                $this->addDiscoveredCandidate();
                 break;
 
             case 'addJobOrderPopup':
@@ -1210,6 +1219,168 @@ class JobOrdersUI extends UserInterface
         if (!eval(Hooks::get('JO_ON_DELETE_POST'))) return;
 
         CATSUtility::transferRelativeURI('m=joborders&a=listByView');
+    }
+
+    private function discoveryJob($request)
+    {
+        if (!defined('SPHINX_CANDIDATE_ENABLED') || !SPHINX_CANDIDATE_ENABLED ||
+            $this->getUserAccessLevel('joborders.show') < ACCESS_LEVEL_READ ||
+            $this->getUserAccessLevel('candidates.search') < ACCESS_LEVEL_READ ||
+            $this->getUserAccessLevel('candidates.show') < ACCESS_LEVEL_READ)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Candidate Discovery is unavailable.');
+        }
+        if (!isset($request['jobOrderID']) || !is_string($request['jobOrderID']) ||
+            !$this->isRequiredIDValid('jobOrderID', $request))
+        {
+            CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid Job Order ID.');
+        }
+        $job = (new JobOrders())->get((int) $request['jobOrderID']);
+        if (!$job || ($job['isAdminHidden'] == 1 && $this->getUserAccessLevel('joborders.hidden') < ACCESS_LEVEL_SA))
+        {
+            CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'The Job Order could not be found.');
+        }
+        return $job;
+    }
+
+    private function findCandidates()
+    {
+        $job = $this->discoveryJob($_GET);
+        require_once LEGACY_ROOT . '/lib/CandidateMatcher.php';
+        $matcher = new CandidateMatcher($job['jobOrderID']);
+        $criteria = array();
+        $results = array('rows' => array(), 'total' => 0, 'page' => 1, 'pages' => 1, 'notice' => '');
+        $error = '';
+        try
+        {
+            $criteria = $matcher->defaults($job, $_GET);
+            if (isset($_GET['radius']) && is_string($_GET['radius']))
+            {
+                $criteria['radiusExplicit'] = true;
+            }
+            $page = isset($_GET['page']) && is_string($_GET['page']) ? (int) $_GET['page'] : 1;
+            $results = $matcher->search($criteria, $page);
+            if (!$results['radiusApplied'] && !isset($criteria['radiusExplicit']))
+            {
+                $criteria['radius'] = '';
+            }
+        }
+        catch (mysqli_sql_exception $exception)
+        {
+            $error = 'Candidate Discovery could not query its database. Check the installation and schema.';
+        }
+        catch (InvalidArgumentException | RuntimeException $exception)
+        {
+            $error = $exception->getMessage();
+        }
+
+        unset($criteria['radiusExplicit']);
+        $jobOrderID = (int) $job['jobOrderID'];
+        $feedback = $_SESSION['candidateDiscoveryFeedback'][$jobOrderID] ?? array();
+        unset($_SESSION['candidateDiscoveryFeedback'][$jobOrderID]);
+        $this->_template->assign('active', $this);
+        $this->_template->assign('job', $job);
+        $this->_template->assign('criteria', $criteria);
+        $this->_template->assign('matches', $results);
+        $this->_template->assign('error', $error);
+        $this->_template->assign('pipelineFeedback', $feedback);
+        $this->_template->assign('pipelineToken', $this->canAddDiscoveredCandidate($job) ? $_SESSION['CATS']->getCSRFToken() : '');
+        $this->_template->display('./modules/joborders/FindCandidates.tpl');
+    }
+
+    private function canAddDiscoveredCandidate($job)
+    {
+        return $job['isAdminHidden'] != 1 &&
+            !CATS_SLAVE &&
+            !in_array($job['status'], JobOrderStatuses::getAll()['Closed'] ?? array(), true) &&
+            $this->getUserAccessLevel('joborders.considerCandidateSearch') >= ACCESS_LEVEL_EDIT &&
+            $this->getUserAccessLevel('pipelines.addToPipeline') >= ACCESS_LEVEL_EDIT;
+    }
+
+    private function addDiscoveredCandidate()
+    {
+        $job = $this->discoveryJob($_POST);
+        $token = $_POST['csrfToken'] ?? null;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($token) ||
+            !$_SESSION['CATS']->isCSRFTokenValid($token) || !$this->canAddDiscoveredCandidate($job))
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'Adding candidates to this Job Order is unavailable.');
+        }
+        if (!isset($_POST['candidateID']) || !is_string($_POST['candidateID']) ||
+            !$this->isRequiredIDValid('candidateID', $_POST))
+        {
+            CommonErrors::fatal(COMMONERROR_BADINDEX, $this, 'Invalid candidate ID.');
+        }
+        $candidateID = (int) $_POST['candidateID'];
+        $jobOrderID = (int) $job['jobOrderID'];
+        $candidate = null;
+        if (!CandidateAuthorization::canAccessCandidate($candidateID, $candidate) || $candidate['isAdminHidden'] == 1)
+        {
+            CommonErrors::fatal(COMMONERROR_PERMISSION, $this, 'The candidate could not be added.');
+        }
+        if (!eval(Hooks::get('JO_CONSIDER_CANDIDATE_SEARCH')) || !eval(Hooks::get('JO_ON_ADD_PIPELINE'))) return;
+
+        require_once LEGACY_ROOT . '/lib/CandidateMatcher.php';
+        $params = (new CandidateMatcher($jobOrderID))->defaults($job, $_POST);
+        unset($params['postcodeSource'], $params['requirementReview']);
+        $params['page'] = isset($_POST['page']) && is_string($_POST['page']) ? max(1, (int) $_POST['page']) : 1;
+        $params['jobOrderID'] = $jobOrderID;
+
+        $db = DatabaseConnection::getInstance();
+        $pipelines = new Pipelines();
+        $lock = $pipelines->lockAddition($candidateID, $jobOrderID);
+        $message = 'Could not add the candidate. Try again.';
+        $error = true;
+        if ($lock !== null)
+        {
+            $started = false;
+            try
+            {
+                $started = $db->beginTransaction();
+                $currentJob = $db->getAssoc('SELECT is_admin_hidden AS isAdminHidden, status FROM joborder WHERE joborder_id=' . $jobOrderID . ' FOR UPDATE');
+                $currentCandidate = $db->getAssoc('SELECT is_admin_hidden AS isAdminHidden FROM candidate WHERE candidate_id=' . $candidateID . ' FOR UPDATE');
+                if (!$started || !$currentJob || !$this->canAddDiscoveredCandidate($currentJob) ||
+                    !CandidateAuthorization::canAccessCandidateRecord($currentCandidate) || $currentCandidate['isAdminHidden'] == 1)
+                {
+                    throw new RuntimeException('The Job Order or candidate is no longer available.');
+                }
+                if ($pipelines->getCandidateJobOrderID($candidateID, $jobOrderID))
+                {
+                    $message = 'Candidate is already in this pipeline.';
+                }
+                else
+                {
+                    if (!$pipelines->add($candidateID, $jobOrderID, $this->_userID) ||
+                        (new ActivityEntries())->add($candidateID, DATA_ITEM_CANDIDATE, ACTIVITY_OTHER,
+                            'Added candidate to job order.', $this->_userID, $jobOrderID) <= 0)
+                    {
+                        throw new RuntimeException('The pipeline entry could not be saved.');
+                    }
+                    $message = 'Candidate added to the pipeline.';
+                }
+                $db->commitTransaction();
+                $error = false;
+            }
+            catch (RuntimeException $exception)
+            {
+                if ($started)
+                {
+                    $db->rollbackTransaction();
+                }
+                $message = 'Could not add the candidate. Verify the Job Order and candidate are still available.';
+            }
+            finally
+            {
+                $db->releaseAdvisoryLock($lock);
+            }
+        }
+        if (!$error)
+        {
+            if (!eval(Hooks::get('JO_ON_ADD_PIPELINE_POST'))) return;
+        }
+        $_SESSION['candidateDiscoveryFeedback'][$jobOrderID] = array('candidateID' => $candidateID, 'text' => $message, 'error' => $error);
+        CATSUtility::transferRelativeURI('m=joborders&a=findCandidates&' . http_build_query($params, '', '&')
+            . '#discovery-candidate-' . $candidateID);
     }
 
     /*

@@ -35,6 +35,31 @@ class Pipelines
      */
     public function add($candidateID, $jobOrderID, $userID = 0)
     {
+        $lock = $this->lockAddition($candidateID, $jobOrderID);
+        if ($lock === null)
+        {
+            return false;
+        }
+        try
+        {
+            return $this->addLocked($candidateID, $jobOrderID, $userID);
+        }
+        finally
+        {
+            $this->_db->releaseAdvisoryLock($lock);
+        }
+    }
+
+    /** Serialize additions through both standard candidate entry points and Discovery. */
+    public function lockAddition($candidateID, $jobOrderID)
+    {
+        $lock = 'cats_pipeline_' . substr(hash('sha256', DATABASE_NAME . ':' . (int) $candidateID . ':' . (int) $jobOrderID), 0, 40);
+        $row = $this->_db->getAssoc('SELECT GET_LOCK(' . $this->_db->makeQueryString($lock) . ', 5) AS acquired');
+        return (int) ($row['acquired'] ?? 0) === 1 ? $lock : null;
+    }
+
+    private function addLocked($candidateID, $jobOrderID, $userID)
+    {
         $sql = sprintf(
             "SELECT
                 COUNT(candidate_id) AS candidateIDCount

@@ -31,6 +31,25 @@
                             <div class="flex-grow-1"><label for="searchText" class="form-label small mb-1">Search Text</label><input type="text" class="form-control form-control-sm" id="searchText" name="wildCardString" value="<?php if (!empty($this->wildCardString)) $this->_($this->wildCardString); ?>"></div>
                             <button type="submit" class="btn btn-sm btn-primary" id="searchCandidates" name="searchCandidates" value="Search">Search</button>
                             </div>
+                            <?php if (defined('POSTCODE_SEARCH_ENABLED') && POSTCODE_SEARCH_ENABLED): ?>
+                                <div class="d-flex flex-wrap align-items-end gap-2 my-2">
+                                    <?php foreach (array('searchPostcode' => 'Origin postcode', 'searchCountry' => 'Country code',
+                                        'searchRadius' => 'Radius') as $field => $label): ?>
+                                        <?php $value = $_GET[$field] ?? ($field === 'searchCountry' && defined('POSTCODE_SEARCH_COUNTRY')
+                                            ? POSTCODE_SEARCH_COUNTRY : ''); ?>
+                                        <div><label for="<?php $this->_($field); ?>" class="form-label small mb-1"><?php $this->_($label); ?></label>
+                                        <input type="text" class="form-control form-control-sm" id="<?php $this->_($field); ?>"
+                                            name="<?php $this->_($field); ?>" value="<?php $this->_(is_string($value) ? $value : ''); ?>"></div>
+                                    <?php endforeach; ?>
+                                    <?php $unit = $_GET['searchUnit'] ?? (defined('POSTCODE_SEARCH_UNIT') ? POSTCODE_SEARCH_UNIT : 'mi'); ?>
+                                    <div><label for="searchUnit" class="form-label small mb-1">Distance unit</label>
+                                    <select class="form-select form-select-sm" name="searchUnit" id="searchUnit">
+                                        <option value="mi">Miles</option>
+                                        <option value="km"<?php if ($unit === 'km'): ?> selected<?php endif; ?>>Kilometres</option>
+                                    </select></div>
+                                </div>
+                                <?php if (isset($this->radiusError)): ?><p class="text-danger" role="alert"><?php $this->_($this->radiusError); ?></p><?php endif; ?>
+                            <?php endif; ?>
                             <?php TemplateUtility::printAdvancedSearch('searchByKeySkills,searchByResume'); ?>
                         </form>
                     </div>
@@ -116,7 +135,13 @@
                                     </a>&nbsp;
                                     <?php echo($data['excerpt']); ?>
                                 </td>
-                                <td><?php $this->_($data['city']); ?></td>
+                                <td><?php $this->_($data['city']); ?>
+                                    <?php if (!empty($this->searchRadius) && isset($data['distance_miles'])): ?>
+                                        <?php $unit = $this->searchRadius['unit']; ?>
+                                        <br><small><?php echo number_format((float) $data['distance_miles'] *
+                                            ($unit === 'km' ? PostcodeCoordinates::KM_PER_MILE : 1), 1); ?> <?php $this->_($unit); ?></small>
+                                    <?php endif; ?>
+                                </td>
                                 <td><?php $this->_($data['state']); ?></td>
                                 <td><?php $this->_($data['dateCreated']); ?></td>
                                 <td><?php $this->_($data['dateModified']); ?></td>

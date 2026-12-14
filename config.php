@@ -75,8 +75,17 @@ define('ENABLE_HOSTNAME_LOOKUP', false);
  */
 define('ENABLE_SPHINX', false);
 define('SPHINX_HOST', 'localhost');
-define('SPHINX_PORT', 3312);
+define('SPHINX_PORT', 9312);
 define('SPHINX_INDEX', 'cats catsdelta');
+
+/* Optional Job Order Candidate Discovery uses the same Sphinx listener as CV search. */
+define('SPHINX_CANDIDATE_ENABLED', false);
+define('SPHINX_CANDIDATE_INDEX', 'candidate_discovery');
+
+/* Local postcode data is optional for both Candidate Discovery and conventional search. */
+define('POSTCODE_SEARCH_ENABLED', false);
+define('POSTCODE_SEARCH_COUNTRY', ''); // Optional default for profiles with an empty country.
+define('POSTCODE_SEARCH_UNIT', 'mi'); // mi or km
 
 /* Probably no need to edit anything below this line. */
 

@@ -2114,13 +2114,35 @@ class CandidatesUI extends UserInterface
         /* Bail out to prevent an error if the GET string doesn't even contain
          * a field named 'wildCardString' at all.
          */
-        if (!isset($_GET['wildCardString']))
+        if (!isset($_GET['wildCardString']) || !is_string($_GET['wildCardString']))
         {
             $this->listByView('No wild card string specified.');
             return;
         }
 
         $query = trim($_GET['wildCardString']);
+
+        $radius = null;
+        if (defined('POSTCODE_SEARCH_ENABLED') && POSTCODE_SEARCH_ENABLED &&
+            isset($_GET['searchRadius']) && $_GET['searchRadius'] !== '')
+        {
+            require_once LEGACY_ROOT . '/lib/PostcodeCoordinates.php';
+            try
+            {
+                $unit = ($_GET['searchUnit'] ?? '') === 'km' ? 'km' : 'mi';
+                $miles = PostcodeCoordinates::radiusMiles($_GET['searchRadius'], $unit);
+                $radius = PostcodeCoordinates::resolve(DatabaseConnection::getInstance(),
+                    $_GET['searchPostcode'] ?? '', $_GET['searchCountry'] ?? '');
+                $radius['miles'] = $miles;
+                $radius['unit'] = $unit;
+            }
+            catch (InvalidArgumentException | RuntimeException $error)
+            {
+                $this->_template->assign('radiusError', $error->getMessage());
+                $this->search();
+                return;
+            }
+        }
 
         /* Initialize stored wildcard strings to safe default values. */
         $resumeWildCardString      = '';
@@ -2176,7 +2198,7 @@ class CandidatesUI extends UserInterface
         switch ($mode)
         {
             case 'searchByFullName':
-                $rs = $search->byFullName($query, $sortBy, $sortDirection);
+                $rs = $search->byFullName($query, $sortBy, $sortDirection, $radius);
 
                 foreach ($rs as $rowIndex => $row)
                 {
@@ -2207,7 +2229,7 @@ class CandidatesUI extends UserInterface
                 break;
 
             case 'searchByKeySkills':
-                $rs = $search->byKeySkills($query, $sortBy, $sortDirection);
+                $rs = $search->byKeySkills($query, $sortBy, $sortDirection, $radius);
 
                 foreach ($rs as $rowIndex => $row)
                 {
@@ -2244,12 +2266,9 @@ class CandidatesUI extends UserInterface
                     $currentPage,
                     $query,
                     $sortBy,
-                    $sortDirection
+                    $sortDirection,
+                    $radius
                 );
-
-                $baseURL = 'm=candidates&amp;a=search&amp;getback=getback&amp;mode=searchByResume&amp;wildCardString='
-                    . urlencode($query)
-                    . '&amp;searchByResume=Search';
 
                 $searchPager->setSortByParameters(
                     $baseURL, $sortBy, $sortDirection
@@ -2305,7 +2324,7 @@ class CandidatesUI extends UserInterface
                 break;
 
             case 'searchByCity':
-                $rs = $search->byCity($query, $sortBy, $sortDirection);
+                $rs = $search->byCity($query, $sortBy, $sortDirection, $radius);
 
                 foreach ($rs as $rowIndex => $row)
                 {
@@ -2336,7 +2355,7 @@ class CandidatesUI extends UserInterface
                 break;
             
             case 'phoneNumber':
-                $rs = $search->byPhone($query, $sortBy, $sortDirection);
+                $rs = $search->byPhone($query, $sortBy, $sortDirection, $radius);
 
                 foreach ($rs as $rowIndex => $row)
                 {
@@ -2392,6 +2411,7 @@ class CandidatesUI extends UserInterface
         $this->_template->assign('savedSearchRS', $savedSearchRS);
         $this->_template->assign('exportForm', $exportForm);
         $this->_template->assign('active', $this);
+        $this->_template->assign('searchRadius', $radius);
         $this->_template->assign('rs', $rs);
         $this->_template->assign('pager', $searchPager);
         $this->_template->assign('isResultsMode', true);

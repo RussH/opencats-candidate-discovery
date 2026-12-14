@@ -460,14 +460,19 @@ class SearchCandidates
      * @param string wildcard match string
      * @return array candidates data
      */
-    public function byFullName($wildCardString, $sortBy, $sortDirection)
+    public function byFullName($wildCardString, $sortBy, $sortDirection, $radius = null)
     {
         $wildCardString = str_replace('*', '%', $wildCardString) . '%';
         $wildCardString = $this->_db->makeQueryString($wildCardString);
 
+        $distance = $radius ? PostcodeCoordinates::distanceSQL($radius) : 'NULL';
+        $geoJoin = $radius ? PostcodeCoordinates::joinSQL($this->_db, 'candidate', $radius['country']) : '';
+        $geoFilter = $radius ? ' AND ' . $distance . ' <= ' . sprintf('%.6F', $radius['miles']) : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.candidate_id AS candidateID,
+                %s AS distance_miles,
                 IF(candidate_duplicates.new_candidate_id, 1, 0) AS isDuplicateCandidate,
                 candidate.first_name AS firstName,
                 candidate.last_name AS lastName,
@@ -491,6 +496,7 @@ class SearchCandidates
                 ON candidate.owner = owner_user.user_id
             LEFT JOIN candidate_duplicates
                 ON candidate_duplicates.new_candidate_id = candidate.candidate_id
+            %s
             WHERE
             (
                 CONCAT(candidate.first_name, ' ', candidate.last_name) LIKE %s
@@ -499,11 +505,15 @@ class SearchCandidates
             )
             AND
                 candidate.is_admin_hidden = 0
+            %s
             ORDER BY
                 %s %s",
+            $distance,
+            $geoJoin,
             $wildCardString,
             $wildCardString,
             $wildCardString,
+            $geoFilter,
             $sortBy,
             $sortDirection
         );
@@ -517,15 +527,20 @@ class SearchCandidates
      * @param string wildcard match string
      * @return array candidates data
      */
-    public function byKeySkills($wildCardString, $sortBy, $sortDirection)
+    public function byKeySkills($wildCardString, $sortBy, $sortDirection, $radius = null)
     {
         $WHERE = DatabaseSearch::makeBooleanSQLWhere(
             $wildCardString, $this->_db, 'candidate.key_skills'
         );
 
+        $distance = $radius ? PostcodeCoordinates::distanceSQL($radius) : 'NULL';
+        $geoJoin = $radius ? PostcodeCoordinates::joinSQL($this->_db, 'candidate', $radius['country']) : '';
+        $geoFilter = $radius ? ' AND ' . $distance . ' <= ' . sprintf('%.6F', $radius['miles']) : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.candidate_id AS candidateID,
+                %s AS distance_miles,
                 candidate.first_name AS firstName,
                 candidate.last_name AS lastName,
                 candidate.city AS city,
@@ -546,15 +561,20 @@ class SearchCandidates
                 candidate
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            %s
             WHERE
                 %s
             AND
                 candidate.is_admin_hidden = 0
             AND
                 candidate.is_active = 1
+            %s
             ORDER BY
                 %s %s",
-            $WHERE,
+            $distance,
+            $geoJoin,
+            $radius && $wildCardString === '' ? '1' : $WHERE,
+            $geoFilter,
             $sortBy,
             $sortDirection
         );
@@ -616,8 +636,12 @@ class SearchCandidates
      * @param string wildcard match string
      * @return array candidates data
      */
-    public function byPhone($wildCardString, $sortBy, $sortDirection)
+    public function byPhone($wildCardString, $sortBy, $sortDirection, $radius = null)
     {
+        if ($radius && $wildCardString === '')
+        {
+            return $this->byFullName('', $sortBy, $sortDirection, $radius);
+        }
         $wildCardString = str_replace(
             array('.', '-', '(', ')'),
             '',
@@ -625,9 +649,14 @@ class SearchCandidates
         );
         $wildCardString = $this->_db->makeQueryString($wildCardString);
 
+        $distance = $radius ? PostcodeCoordinates::distanceSQL($radius) : 'NULL';
+        $geoJoin = $radius ? PostcodeCoordinates::joinSQL($this->_db, 'candidate', $radius['country']) : '';
+        $geoFilter = $radius ? ' AND ' . $distance . ' <= ' . sprintf('%.6F', $radius['miles']) : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.candidate_id AS candidateID,
+                %s AS distance_miles,
                 candidate.first_name AS firstName,
                 candidate.last_name AS lastName,
                 candidate.city AS city,
@@ -648,6 +677,7 @@ class SearchCandidates
                 candidate
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            %s
             WHERE
             (
                 REPLACE(
@@ -667,10 +697,14 @@ class SearchCandidates
             )
             AND
                 candidate.is_admin_hidden = 0
+            %s
             ORDER BY
                 %s %s",
+            $distance,
+            $geoJoin,
             $wildCardString,
             $wildCardString,
+            $geoFilter,
             $sortBy,
             $sortDirection
         );
@@ -684,7 +718,7 @@ class SearchCandidates
      * @param string wildcard match string
      * @return array candidates data
      */
-    public function byCity($wildCardString, $sortBy, $sortDirection)
+    public function byCity($wildCardString, $sortBy, $sortDirection, $radius = null)
     {
         $where1 = DatabaseSearch::makeBooleanSQLWhere(
             $wildCardString, $this->_db, 'candidate.city'
@@ -693,9 +727,14 @@ class SearchCandidates
             $wildCardString, $this->_db, 'candidate.address'
         );
 
+        $distance = $radius ? PostcodeCoordinates::distanceSQL($radius) : 'NULL';
+        $geoJoin = $radius ? PostcodeCoordinates::joinSQL($this->_db, 'candidate', $radius['country']) : '';
+        $geoFilter = $radius ? ' AND ' . $distance . ' <= ' . sprintf('%.6F', $radius['miles']) : '';
+
         $sql = sprintf(
             "SELECT
                 candidate.candidate_id AS candidateID,
+                %s AS distance_miles,
                 candidate.first_name AS firstName,
                 candidate.last_name AS lastName,
                 candidate.city AS city,
@@ -716,16 +755,21 @@ class SearchCandidates
                 candidate
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            %s
             WHERE
                 (%s OR %s)
             AND
                 candidate.is_admin_hidden = 0
             AND
                 candidate.is_active = 1
+            %s
             ORDER BY
                 %s %s",
-            $where1,
+            $distance,
+            $geoJoin,
+            $radius && $wildCardString === '' ? '1' : $where1,
             $where2,
+            $geoFilter,
             $sortBy,
             $sortDirection
         );
@@ -1777,10 +1821,12 @@ class SearchByResumePager extends Pager
 {
     private $_db;
     private $_WHERE;
+    private $geoJoin = '';
+    private $distance = 'NULL';
 
 
     public function __construct($rowsPerPage, $currentPage,
-        $wildCardString, $sortBy, $sortDirection)
+        $wildCardString, $sortBy, $sortDirection, $radius = null)
     {
         $this->_db = DatabaseConnection::getInstance();
 
@@ -1794,15 +1840,16 @@ class SearchByResumePager extends Pager
             'ownerSort'
         );
 
-        if (ENABLE_SPHINX)
+        if ($radius && $wildCardString === '')
         {
-            /* Sphinx API likes to throw PHP errors *AND* use it's own error
-             * handling.
-             */
-            assert_options(ASSERT_WARNING, 0);
-
+            $this->_WHERE = "LENGTH(TRIM(attachment.text)) > 0";
+        }
+        elseif (ENABLE_SPHINX && !$radius)
+        {
             $sphinx = new SphinxClient();
             $sphinx->SetServer(SPHINX_HOST, SPHINX_PORT);
+            $sphinx->SetConnectTimeout(3);
+            $sphinx->SetArrayResult(true);
             $sphinx->SetWeights(array(0, 100, 0, 0, 50));
             $sphinx->SetMatchMode(SPH_MATCH_EXTENDED);
             $sphinx->SetLimits(0, 1000);
@@ -1846,16 +1893,13 @@ class SearchByResumePager extends Pager
                 $this->fatal('Sphinx Warning: ' . ucfirst($lastWarning) . '.');
             }
 
-            /* Show warnings for assert()s again. */
-            assert_options(ASSERT_WARNING, 1);
-
             if (empty($results['matches']))
             {
                 $this->_WHERE = '0';
             }
             else
             {
-                $attachmentIDs = implode(',', array_keys($results['matches']));
+                $attachmentIDs = implode(',', array_map('intval', array_column($results['matches'], 'id')));
                 $this->_WHERE = 'attachment.attachment_id IN(' . $attachmentIDs . ')';
             }
 
@@ -1869,6 +1913,14 @@ class SearchByResumePager extends Pager
             );
         }
 
+        if ($radius)
+        {
+            $this->distance = PostcodeCoordinates::distanceSQL($radius);
+            $this->geoJoin = PostcodeCoordinates::joinSQL($this->_db, 'candidate', $radius['country']);
+            $this->_WHERE .= ' AND attachment.data_item_type=' . DATA_ITEM_CANDIDATE
+                . ' AND ' . $this->distance . ' <= ' . sprintf('%.6F', $radius['miles']);
+        }
+
         /* How many companies do we have? */
         $sql = sprintf(
             "SELECT
@@ -1880,6 +1932,7 @@ class SearchByResumePager extends Pager
                 AND attachment.data_item_type = %s
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            %s
             WHERE
                 resume = 1
             AND
@@ -1889,6 +1942,7 @@ class SearchByResumePager extends Pager
             AND
                 (ISNULL(candidate.is_active) OR (candidate.is_active = 1))",
             DATA_ITEM_CANDIDATE,
+            $this->geoJoin,
             $this->_WHERE
         );
         $rs = $this->_db->getAssoc($sql);
@@ -1904,7 +1958,8 @@ class SearchByResumePager extends Pager
         $sql = sprintf(
             "SELECT
                 attachment.attachment_id AS attachmentID,
-                attachment.data_item_id AS candidateID,
+                %s AS distance_miles,
+                COALESCE(candidate.candidate_id,0) AS candidateID,
                 attachment.title AS title,
                 attachment.text AS text,
                 candidate.first_name AS firstName,
@@ -1926,8 +1981,10 @@ class SearchByResumePager extends Pager
                 attachment
             LEFT JOIN candidate
                 ON attachment.data_item_id = candidate.candidate_id
+                AND attachment.data_item_type = %s
             LEFT JOIN user AS owner_user
                 ON candidate.owner = owner_user.user_id
+            %s
             WHERE
                 resume = 1
             AND
@@ -1942,6 +1999,9 @@ class SearchByResumePager extends Pager
                 %s %s
             LIMIT %s, %s",
 
+            $this->distance,
+            DATA_ITEM_CANDIDATE,
+            $this->geoJoin,
             $this->_WHERE,
             DATA_ITEM_CANDIDATE,
             DATA_ITEM_BULKRESUME,

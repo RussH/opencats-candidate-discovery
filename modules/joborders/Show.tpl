@@ -440,6 +440,12 @@ use OpenCATS\UI\QuickActionMenu;
             </script>
 
                 <?php if (!$this->isPopup): ?>
+                <?php if (defined('SPHINX_CANDIDATE_ENABLED') && SPHINX_CANDIDATE_ENABLED &&
+                    $this->getUserAccessLevel('candidates.search') >= ACCESS_LEVEL_READ &&
+                    $this->getUserAccessLevel('candidates.show') >= ACCESS_LEVEL_READ): ?>
+                    <a class="btn btn-sm btn-outline-secondary" href="<?php echo Template::escapeAttr(CATSUtility::getIndexName()
+                        . '?m=joborders&a=findCandidates&jobOrderID=' . (int) $this->jobOrderID); ?>">Find Candidates</a>
+                <?php endif; ?>
                 <?php if ($this->getUserAccessLevel('joborders.considerCandidateSearch') >= ACCESS_LEVEL_EDIT && !isset($this->frozen)): ?>
                 <a class="btn btn-sm btn-outline-secondary" href="#" onclick="showPopWin(<?php echo Template::escapeJsAttr(CATSUtility::getIndexName() . '?m=joborders&a=considerCandidateSearch&jobOrderID=' . $this->jobOrderID); ?>, 820, 550, null); return false;">
                 <img src="images/consider.gif" width="16" height="16" class="absmiddle" alt="add candidate">&nbsp;Add Candidate to This Job Order

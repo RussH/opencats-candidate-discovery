@@ -2332,6 +2332,8 @@ class CATSSchema
                 CREATE INDEX `idx_cjosh_joborder_status` ON `candidate_joborder_status_history` (`joborder_id`,`status_to`);
             ',
 
+            '396' => file_get_contents(__DIR__ . '/scripts/396.sql'),
+
         );
     }
 }
