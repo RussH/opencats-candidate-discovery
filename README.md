@@ -36,3 +36,7 @@ Support Forums:
 Issues:
 
 [Open Issues](https://github.com/opencats/OpenCATS/issues?q=is%3Aopen)
+
+## Optional Candidate Discovery
+
+See the [Candidate Discovery guide](docs/candidate-discovery/README.md) for installation, recruiter usage, operations and acceptance tests.
