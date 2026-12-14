@@ -1,0 +1,15 @@
+# Overlay for docker-compose.yml. Keep the Sphinx listeners on the Compose network.
+services:
+  sphinx:
+    build:
+      context: ..
+      dockerfile: docker/sphinx/Dockerfile
+      args:
+        PHP_VERSION: ${PHP_VERSION:-8.5.12}
+    volumes:
+      - ..:/var/www/public:ro
+      - ./sphinx/opencats.local.conf:/etc/sphinx/opencats.conf:ro
+      - sphinx-data:/var/lib/sphinx
+
+volumes:
+  sphinx-data:

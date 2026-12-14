@@ -28,6 +28,6 @@ then
     exit 1
 fi
 
-${SPHINX_BIN}/indexer --all --rotate --config "${SPHINX_CONFIG}"
+${SPHINX_BIN}/indexer --rotate --config "${SPHINX_CONFIG}" cats catsdelta
 
 exit 0

@@ -28,4 +28,4 @@ then
     exit 1
 fi
 
-${SPHINX_BIN}/indexer --all --config "${SPHINX_CONFIG}"
+${SPHINX_BIN}/indexer --config "${SPHINX_CONFIG}" cats catsdelta

@@ -16,3 +16,6 @@ test/screenshots/
 .phpunit.result.cache
 *.diff
 *.rej
+
+# Local Sphinx configuration
+/docker/sphinx/opencats.local.conf
